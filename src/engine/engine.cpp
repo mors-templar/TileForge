@@ -228,9 +228,24 @@ class Supervisor final : public Engine {
     --unresolved_;
   }
 
-  // The slot's current attempt produced no usable tile. The slot is idle
-  // afterwards.
+  // The slot's current attempt produced no usable tile. The tile goes back in
+  // the queue unchanged, so it keeps its arrival_seq and its place, unless
+  // max_attempts dispatches are used up. The slot is idle afterwards.
   void attempt_lost(std::uint32_t index, const std::string& why) {
+    Slot& slot = slots_[index];
+    if (slot.attempt >= config_.max_attempts) {
+      fail_tile(index, why + "; " + std::to_string(slot.attempt) + " attempts used");
+      return;
+    }
+    Event event = slot_event(EventType::TileRequeued, index);
+    event.detail = why;
+    deps_.scheduler->push(*slot.tile);
+    emit(event);
+    slot.tile.reset();
+  }
+
+  // Gives up on the slot's current tile. The run can still finish.
+  void fail_tile(std::uint32_t index, const std::string& why) {
     Event event = slot_event(EventType::TileFailed, index);
     event.detail = why;
     emit(event);
@@ -249,7 +264,7 @@ class Supervisor final : public Engine {
     exited.detail = ipc::describe_exit(status);
     emit(exited);
     const bool busy = slot.tile.has_value();
-    if (busy) attempt_lost(index, "worker died");
+    if (busy) fail_tile(index, "worker died");
     slot.worker = WorkerHandle{};
   }
 
