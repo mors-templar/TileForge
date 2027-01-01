@@ -16,6 +16,8 @@ namespace tileforge::ipc {
 
 namespace {
 
+ForkFunction fork_function = nullptr;  // see set_fork_function()
+
 [[noreturn]] void run_child(Pipe& command, Pipe& result, pid_t supervisor, const RunConfig& config,
                             const RenderFn& render, TileStore& store,
                             const std::vector<int>& close_in_child) {
@@ -60,7 +62,7 @@ WorkerHandle spawn_worker(const RunConfig& config, const RenderFn& render, TileS
   }
 
   const pid_t supervisor = getpid();
-  const pid_t pid = fork();
+  const pid_t pid = fork_function != nullptr ? fork_function() : fork();
   if (pid < 0) {
     const int error = errno;
     close_fd(command.read_fd);
@@ -133,6 +135,8 @@ std::optional<int> try_wait(pid_t pid) {
     if (errno != EINTR) throw std::system_error(errno, std::generic_category(), "waitpid");
   }
 }
+
+void set_fork_function(ForkFunction function) { fork_function = function; }
 
 std::string describe_exit(int wait_status) {
   if (WIFEXITED(wait_status)) return "exit " + std::to_string(WEXITSTATUS(wait_status));

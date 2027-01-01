@@ -82,6 +82,7 @@ class Supervisor final : public Engine {
       started_ = true;
       start();
     } else {
+      staff();
       wait_for_activity(timeout_ms);
     }
     if (!ended_) {
@@ -144,7 +145,30 @@ class Supervisor final : public Engine {
     // Every tile already saved, or stopped before it began: no workers at all.
     if (unresolved_ == 0 || stop_requested_) return;
     const std::size_t count = std::min<std::size_t>(slots_.size(), unresolved_);
-    for (std::uint32_t index = 0; index < count; ++index) spawn(index);
+    for (std::uint32_t index = 0; index < count; ++index) {
+      wanted_[index] = true;
+      try_spawn(index);
+    }
+  }
+
+  // Starts a worker in the slot. If fork() fails the slot stays empty and
+  // staff() tries again on the next step; the run goes on with the others.
+  bool try_spawn(std::uint32_t index) {
+    try {
+      spawn(index);
+      return true;
+    } catch (const std::system_error& error) {
+      spawn_error_ = error.what();
+      return false;
+    }
+  }
+
+  // Refills slots whose worker could not be started, while work remains.
+  void staff() {
+    if (unresolved_ == 0 || stop_requested_) return;
+    for (std::uint32_t index = 0; index < slots_.size(); ++index) {
+      if (wanted_[index] && !slots_[index].live()) try_spawn(index);
+    }
   }
 
   void spawn(std::uint32_t index) {
@@ -278,7 +302,7 @@ class Supervisor final : public Engine {
     if (slot.tile) attempt_lost(index, "worker died (" + reason + ")");
     slot.worker = WorkerHandle{};
 
-    if (unresolved_ > 0 && !stop_requested_) spawn(index);
+    if (unresolved_ > 0 && !stop_requested_) try_spawn(index);
   }
 
   void dispatch() {
@@ -311,7 +335,8 @@ class Supervisor final : public Engine {
     } else if (stop_requested_ && !busy) {
       end(EventType::RunStopped, "stop requested");
     } else if (!staffed) {
-      end(EventType::RunStopped, "no workers left");
+      // Only possible when fork() keeps failing: a dead worker is replaced.
+      end(EventType::RunStopped, spawn_error_.empty() ? "no workers left" : "cannot start a worker: " + spawn_error_);
     }
   }
 
@@ -366,6 +391,8 @@ class Supervisor final : public Engine {
   bool started_ = false;
   bool ended_ = false;
   bool stop_requested_ = false;
+  std::vector<bool> wanted_ = std::vector<bool>(slots_.size(), false);  // slots that should have a worker
+  std::string spawn_error_;                                              // why the last fork() failed
 };
 
 }  // namespace
