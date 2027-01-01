@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -33,6 +34,7 @@ class DashboardState {
   const std::vector<TileState>& tiles() const { return tiles_; }  // indexed by tile id
   const std::vector<WorkerState>& workers() const { return workers_; }  // indexed by slot
   const std::deque<Event>& recent() const { return recent_; }
+  const std::optional<Event>& last_exit() const { return last_exit_; }
   std::size_t count(TileState state) const;
 
  private:
@@ -42,8 +44,10 @@ class DashboardState {
   std::uint64_t elapsed_us_ = 0;
   std::uint32_t retries_ = 0;
   std::vector<TileState> tiles_;
+  std::array<std::size_t, 5> counts_{};  // indexed by TileState
   std::vector<WorkerState> workers_;
   std::deque<Event> recent_;
+  std::optional<Event> last_exit_;
 };
 
 }  // namespace tileforge

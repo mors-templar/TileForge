@@ -19,17 +19,23 @@ DashboardState::DashboardState(const RunConfig& config, const std::vector<Tile>&
     seen[tile.id] = true;
   }
   tiles_.assign(tiles.size(), TileState::Queued);
+  counts_[static_cast<std::size_t>(TileState::Queued)] = tiles.size();
   workers_.resize(config.workers);
 }
 
 std::size_t DashboardState::count(TileState state) const {
-  // At most 64 x 64 cells. Derive totals from the grid so they cannot drift.
-  return std::count(tiles_.begin(), tiles_.end(), state);
+  return counts_.at(static_cast<std::size_t>(state));
 }
 
 void DashboardState::on_event(const Event& event) {
   const auto slot = [&]() -> WorkerState& { return workers_.at(event.worker.value()); };
-  const auto tile = [&]() -> TileState& { return tiles_.at(event.tile_id.value()); };
+  // Update the totals with the cell so a redraw only needs the visible rows.
+  const auto set_tile = [&](TileState next) {
+    TileState& current = tiles_.at(event.tile_id.value());
+    --counts_[static_cast<std::size_t>(current)];
+    ++counts_[static_cast<std::size_t>(next)];
+    current = next;
+  };
 
   switch (event.type) {
     case EventType::RunStarted:
@@ -37,17 +43,17 @@ void DashboardState::on_event(const Event& event) {
       started_us_ = event.t_us;
       break;
     case EventType::TileRecovered:
-      tile() = TileState::Recovered;
+      set_tile(TileState::Recovered);
       break;
     case EventType::TileQueued:
-      tile() = TileState::Queued;
+      set_tile(TileState::Queued);
       break;
     case EventType::WorkerSpawned:
       slot() = WorkerState{event.pid, std::nullopt, 0};
       break;
     case EventType::TileDispatched: {
       WorkerState& worker = slot();
-      tile() = TileState::Running;
+      set_tile(TileState::Running);
       worker.tile_id = event.tile_id;
       worker.attempt = event.attempt;
       break;
@@ -55,15 +61,16 @@ void DashboardState::on_event(const Event& event) {
     case EventType::WorkerExited:
       // The supervisor reports the fate of any unfinished tile separately.
       slot() = {};
+      last_exit_ = event;
       break;
     case EventType::TilePublished:
     case EventType::TileFailed:
     case EventType::TileRequeued: {
       if (event.type == EventType::TileRequeued) {
-        tile() = TileState::Queued;
+        set_tile(TileState::Queued);
         ++retries_;
       } else {
-        tile() = event.type == EventType::TilePublished ? TileState::Published : TileState::Failed;
+        set_tile(event.type == EventType::TilePublished ? TileState::Published : TileState::Failed);
       }
       // A failed attempt need not kill its worker. The tile identifies the
       // assignment even when the event has no slot, or the worker already left.
