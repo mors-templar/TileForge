@@ -55,4 +55,10 @@ std::optional<int> try_wait(pid_t pid);
 // "exit 1", "signal 9", ...
 std::string describe_exit(int wait_status);
 
+// Test seam: when set, spawn_worker() calls this instead of fork(), so tests
+// can make a fork fail on demand. It must behave like fork(), setting errno
+// when it returns -1. Pass nullptr to go back to fork().
+using ForkFunction = pid_t (*)();
+void set_fork_function(ForkFunction function);
+
 }  // namespace tileforge::ipc

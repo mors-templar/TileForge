@@ -82,6 +82,7 @@ class Supervisor final : public Engine {
       started_ = true;
       start();
     } else {
+      staff();
       wait_for_activity(timeout_ms);
     }
     if (!ended_) {
@@ -144,7 +145,30 @@ class Supervisor final : public Engine {
     // Every tile already saved, or stopped before it began: no workers at all.
     if (unresolved_ == 0 || stop_requested_) return;
     const std::size_t count = std::min<std::size_t>(slots_.size(), unresolved_);
-    for (std::uint32_t index = 0; index < count; ++index) spawn(index);
+    for (std::uint32_t index = 0; index < count; ++index) {
+      wanted_[index] = true;
+      try_spawn(index);
+    }
+  }
+
+  // Starts a worker in the slot. If fork() fails the slot stays empty and
+  // staff() tries again on the next step; the run goes on with the others.
+  bool try_spawn(std::uint32_t index) {
+    try {
+      spawn(index);
+      return true;
+    } catch (const std::system_error& error) {
+      spawn_error_ = error.what();
+      return false;
+    }
+  }
+
+  // Refills slots whose worker could not be started, while work remains.
+  void staff() {
+    if (unresolved_ == 0 || stop_requested_) return;
+    for (std::uint32_t index = 0; index < slots_.size(); ++index) {
+      if (wanted_[index] && !slots_[index].live()) try_spawn(index);
+    }
   }
 
   void spawn(std::uint32_t index) {
@@ -181,14 +205,22 @@ class Supervisor final : public Engine {
     }
   }
 
+  // Handles everything waiting in the slot's result pipe. Results always come
+  // before end-of-file, so a tile finished just before the worker died still
+  // counts, and only then is the worker treated as gone.
   void on_readable(std::uint32_t index) {
-    // A result is far smaller than PIPE_BUF, so the worker's write is atomic
-    // and a readable pipe holds a whole message or end-of-file.
-    ResultMsg result;
-    if (ipc::read_message(slots_[index].worker.result_fd, result) == ReadStatus::Ok) {
+    const int fd = slots_[index].worker.result_fd;
+    while (true) {
+      // A result is far smaller than PIPE_BUF, so the worker's write is
+      // atomic and a readable pipe holds a whole message or end-of-file.
+      ResultMsg result;
+      if (ipc::read_message(fd, result) != ReadStatus::Ok) {
+        on_worker_gone(index);
+        return;
+      }
       on_result(index, result);
-    } else {
-      on_worker_gone(index);
+      pollfd entry{fd, POLLIN, 0};
+      if (poll(&entry, 1, 0) <= 0) return;  // nothing more for now
     }
   }
 
@@ -253,19 +285,24 @@ class Supervisor final : public Engine {
     --unresolved_;
   }
 
+  // "When a worker dies" in docs/architecture.md: its results were already
+  // read, so reap it, report it, requeue its unfinished tile with the same
+  // arrival_seq (or fail it once max_attempts is used up), and start a
+  // replacement in the same slot if work remains.
   void on_worker_gone(std::uint32_t index) {
     Slot& slot = slots_[index];
     const pid_t pid = slot.worker.pid;
     ipc::close_fd(slot.worker.command_fd);
     ipc::close_fd(slot.worker.result_fd);
-    const int status = reap(pid);
+    const std::string reason = ipc::describe_exit(reap(pid));
 
     Event exited = slot_event(EventType::WorkerExited, index);
-    exited.detail = ipc::describe_exit(status);
+    exited.detail = reason;
     emit(exited);
-    const bool busy = slot.tile.has_value();
-    if (busy) fail_tile(index, "worker died");
+    if (slot.tile) attempt_lost(index, "worker died (" + reason + ")");
     slot.worker = WorkerHandle{};
+
+    if (unresolved_ > 0 && !stop_requested_) try_spawn(index);
   }
 
   void dispatch() {
@@ -298,7 +335,8 @@ class Supervisor final : public Engine {
     } else if (stop_requested_ && !busy) {
       end(EventType::RunStopped, "stop requested");
     } else if (!staffed) {
-      end(EventType::RunStopped, "no workers left");
+      // Only possible when fork() keeps failing: a dead worker is replaced.
+      end(EventType::RunStopped, spawn_error_.empty() ? "no workers left" : "cannot start a worker: " + spawn_error_);
     }
   }
 
@@ -353,6 +391,8 @@ class Supervisor final : public Engine {
   bool started_ = false;
   bool ended_ = false;
   bool stop_requested_ = false;
+  std::vector<bool> wanted_ = std::vector<bool>(slots_.size(), false);  // slots that should have a worker
+  std::string spawn_error_;                                              // why the last fork() failed
 };
 
 }  // namespace
