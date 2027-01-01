@@ -181,14 +181,22 @@ class Supervisor final : public Engine {
     }
   }
 
+  // Handles everything waiting in the slot's result pipe. Results always come
+  // before end-of-file, so a tile finished just before the worker died still
+  // counts, and only then is the worker treated as gone.
   void on_readable(std::uint32_t index) {
-    // A result is far smaller than PIPE_BUF, so the worker's write is atomic
-    // and a readable pipe holds a whole message or end-of-file.
-    ResultMsg result;
-    if (ipc::read_message(slots_[index].worker.result_fd, result) == ReadStatus::Ok) {
+    const int fd = slots_[index].worker.result_fd;
+    while (true) {
+      // A result is far smaller than PIPE_BUF, so the worker's write is
+      // atomic and a readable pipe holds a whole message or end-of-file.
+      ResultMsg result;
+      if (ipc::read_message(fd, result) != ReadStatus::Ok) {
+        on_worker_gone(index);
+        return;
+      }
       on_result(index, result);
-    } else {
-      on_worker_gone(index);
+      pollfd entry{fd, POLLIN, 0};
+      if (poll(&entry, 1, 0) <= 0) return;  // nothing more for now
     }
   }
 
@@ -253,19 +261,24 @@ class Supervisor final : public Engine {
     --unresolved_;
   }
 
+  // "When a worker dies" in docs/architecture.md: its results were already
+  // read, so reap it, report it, requeue its unfinished tile with the same
+  // arrival_seq (or fail it once max_attempts is used up), and start a
+  // replacement in the same slot if work remains.
   void on_worker_gone(std::uint32_t index) {
     Slot& slot = slots_[index];
     const pid_t pid = slot.worker.pid;
     ipc::close_fd(slot.worker.command_fd);
     ipc::close_fd(slot.worker.result_fd);
-    const int status = reap(pid);
+    const std::string reason = ipc::describe_exit(reap(pid));
 
     Event exited = slot_event(EventType::WorkerExited, index);
-    exited.detail = ipc::describe_exit(status);
+    exited.detail = reason;
     emit(exited);
-    const bool busy = slot.tile.has_value();
-    if (busy) fail_tile(index, "worker died");
+    if (slot.tile) attempt_lost(index, "worker died (" + reason + ")");
     slot.worker = WorkerHandle{};
+
+    if (unresolved_ > 0 && !stop_requested_) spawn(index);
   }
 
   void dispatch() {
