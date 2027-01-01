@@ -411,7 +411,9 @@ class RenderScene final : public Scene {
  public:
   explicit RenderScene(ShowState& state) : state_(state) { start(); }
 
-  std::string title() const override { return "Four processes draw one map"; }
+  std::string title() const override {
+    return std::to_string(workers_) + (workers_ == 1 ? " process draws one map" : " processes draw one map");
+  }
   bool tick(int timeout_ms) override {
     if (run_->ended()) return false;
     if (run_->step(timeout_ms)) return true;
@@ -538,7 +540,9 @@ class ResumeScene final : public Scene {
   bool tick(int timeout_ms) override {
     if (run_->ended()) return false;
     if (run_->step(timeout_ms)) return true;
-    if (run_->finished()) state_.resumed = config_;
+    if (run_->finished() && runs_ > 1 && run_->count(TileState::Recovered) > 0) {
+      state_.resumed = config_;
+    }
     return false;
   }
 

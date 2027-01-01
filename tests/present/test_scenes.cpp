@@ -87,6 +87,28 @@ void test_crash_scene() {
   CHECK(contains(drawn(*scene, 4), "takes its place"));
 }
 
+void test_render_title_tracks_workers() {
+  ShowState state;
+  state.options = fast();
+  const auto scene = scenes()[3](state);
+  CHECK(contains(drawn(*scene, 3), "4 processes draw one map"));
+  scene->key('w');
+  CHECK(contains(drawn(*scene, 3), "1 process draws one map"));
+  scene->key('w');
+  CHECK(contains(drawn(*scene, 3), "2 processes draw one map"));
+}
+
+void test_uninterrupted_run_is_not_resume_evidence() {
+  ShowState state;
+  state.options = fast();
+  const auto scene = scenes()[5](state);
+  tick_until(*scene, [&] { return contains(drawn(*scene, 5), "Map complete"); });
+  CHECK(!state.resumed);
+
+  const auto proof = scenes()[6](state);
+  CHECK(contains(drawn(*proof, 6), "Rendering, to be stopped half way"));
+}
+
 void test_resume_and_proof() {
   ShowState state;
   state.options = fast();
@@ -170,6 +192,8 @@ int main() {
   test_every_scene_draws();
   test_scheduling_orders();
   test_crash_scene();
+  test_render_title_tracks_workers();
+  test_uninterrupted_run_is_not_resume_evidence();
   test_resume_and_proof();
   test_recovery_from_events();
   test_files();
