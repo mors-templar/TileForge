@@ -37,8 +37,20 @@ In the dashboard, press `1`, `2` or `3` to select a policy, `s` to start, `k` to
 
 Run `./scripts/demo.sh` for the guided CLI exercise covering dispatch order, worker replacement and byte-for-byte comparison after resume.
 
+## Run the guided demo on Windows
+
+With Docker Desktop running, open PowerShell in the repository root and run:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\present.ps1 -Prepare
+powershell -ExecutionPolicy Bypass -File scripts\present.ps1
+```
+
+Press Space to advance, 5 to jump to worker recovery or 8 to show the measured results. On Ubuntu, run `./scripts/present.sh`. [Presenter’s guide](docs/demo-guide.md)
+
 ## Documents
 
+- [Project report and assessment evidence](docs/assessment.md)
 - [Requirements](docs/requirements.md)
 - [Architecture and shared interfaces](docs/architecture.md)
 - [Team plan](docs/team-plan.md)
