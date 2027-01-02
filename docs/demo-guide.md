@@ -50,6 +50,8 @@ Presentation remotes that send Page Up and Page Down also work.
 
 On screen 6, let the second run finish before moving on, so that screen 7 compares that same map. If you skip ahead, screen 7 makes its own stopped and resumed run.
 
+Screen 8 uses locally measured results from the real engine and benchmark library. See [test results](test-results.md) for the setup and CSV files.
+
 ## Who answers what
 
 | Topic | Owner |
