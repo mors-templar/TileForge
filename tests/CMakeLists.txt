@@ -15,3 +15,7 @@ foreach(source IN LISTS TEST_SOURCES)
   add_test(NAME ${module}.${name} COMMAND ${target})
   set_tests_properties(${module}.${name} PROPERTIES TIMEOUT 60)
 endforeach()
+
+add_test(NAME integration.cli
+  COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/integration/check_cli.sh" "$<TARGET_FILE:tileforge>")
+set_tests_properties(integration.cli PROPERTIES TIMEOUT 60)
