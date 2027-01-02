@@ -39,6 +39,10 @@ target_link_libraries(tileforge PRIVATE tileforge_core)
 target_include_directories(tileforge PRIVATE ${CMAKE_SOURCE_DIR}/src)
 target_compile_definitions(tileforge PRIVATE TILEFORGE_VERSION="${PROJECT_VERSION}")
 
+add_executable(tileforge_present apps/present.cpp)
+target_link_libraries(tileforge_present PRIVATE tileforge_core)
+target_include_directories(tileforge_present PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
 include(CTest)
 if(BUILD_TESTING)
   add_subdirectory(tests)
