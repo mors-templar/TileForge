@@ -23,9 +23,19 @@ The container runs as root and has no `sudo`, so install the tools there with `a
 
 Add `-DTILEFORGE_SANITIZE=ON` to the first `cmake` command to build with AddressSanitizer and UBSan. CI runs both builds on every pull request.
 
-## Status
+## Run TileForge
 
-The build, tests and shared interfaces are in place. The modules land in separate pull requests, listed in the [team plan](docs/team-plan.md).
+From the repository root after building:
+
+```sh
+./build/tileforge render --seed 42 --grid 12x8 --tile-size 256 --workers 4 --policy fcfs --run-dir runs/map --out map.ppm
+./build/tileforge dashboard --seed 42 --grid 12x8 --tile-size 256 --workers 4 --run-dir runs/dashboard
+./build/tileforge bench --seed 42 --grid 12x8 --tile-size 256 --workers 1,2,4 --policies fcfs,sjf,priority --repeats 5 --out-dir runs/bench
+```
+
+In the dashboard, press `1`, `2` or `3` to select a policy, `s` to start, `k` to kill a busy worker and see recovery, and `q` to stop. In a headless render, press Ctrl-C to let in-flight tiles finish. Rerun with the same seed, grid, tile size and run directory to resume from saved tiles. The benchmark writes `runs.csv` and `summary.csv`.
+
+Run `./scripts/demo.sh` for the guided CLI exercise covering dispatch order, worker replacement and byte-for-byte comparison after resume.
 
 ## Documents
 
